@@ -7,7 +7,7 @@ label: Practice
 ---
 # Chapter 9 — Kubernetes Practice & CKAD Labs
 
-Use a disposable cluster and complete Levels 1–4 in order. They reuse one `storefront` Deployment, Service, and client in namespace `learn-k8s`. Keep your YAML files and use `-n learn-k8s` on namespaced commands. Attempt each task before opening its answer.
+Use a disposable cluster and complete Levels 1–4 in order. Unless a task explicitly names another namespace, namespaced resources belong in `learn-k8s`; the levels reuse one `storefront` Deployment, Service, and client there. Keep your YAML files and use `-n learn-k8s` on namespaced commands. Attempt each task before opening its answer.
 
 The core path covers common work: deploy an app, route traffic, change configuration, set resources and probes, release and roll back, and diagnose failures. Level 4 adds access control, Helm and Kustomize releases, namespace guardrails, node placement and maintenance, and optional Ingress, HPA, storage, and StatefulSet tasks. Each optional task states the cluster support it needs.
 
@@ -29,39 +29,45 @@ The last tasks of each level (1.8–1.11, 2.9–2.14, Labs 3.9–3.16, and 4.9�
 
 ~~~bash
 kubectl config current-context
-kubectl config view --minify -o jsonpath='{..namespace}'; echo
+kubectl config view --minify -o jsonpath='{.contexts[0].context.namespace}'; echo
 kubectl get nodes
 kubectl create namespace learn-k8s
 kubectl get pods -n learn-k8s
 kubectl get pods -A
 ~~~
 
-An unqualified namespaced command uses the context's current namespace, normally `default`. Use `-n learn-k8s` for the rest of these levels so changing context cannot silently redirect your commands.
+An unqualified namespaced command uses the context's current namespace. If the command above prints a blank line, the current namespace is `default`. Use `-n learn-k8s` for the rest of these levels so changing context cannot silently redirect your commands.
 </details>
 
 ### Task 1.2 — Inspect a running Pod
 
-**Do:** Start a temporary Pod `image-check` with `nginx:1.27`. Inspect its image, node, IP, logs, and Events. Port-forward port 80 to your computer and request `/`. Then delete the Pod. Observe whether anything replaces it.
+**Do:** In namespace `learn-k8s`, start a temporary Pod `image-check` with `nginx:1.27`. Inspect its image, node, IP, logs, and Events. Port-forward port 80 to your computer and request `/`. Then delete the Pod. Observe whether anything replaces it.
 
 **Check:** You receive an HTTP response; no new `image-check` Pod appears after deletion.
 
 <details><summary>Example</summary>
 
 ~~~bash
-kubectl run image-check -n learn-k8s --image=nginx:1.27 --port=80
+kubectl run image-check -n learn-k8s --image=nginx:1.27 --port=80 --restart=Never
 kubectl wait -n learn-k8s --for=condition=Ready pod/image-check --timeout=120s
 kubectl get pod image-check -n learn-k8s -o wide
 kubectl describe pod image-check -n learn-k8s
-kubectl logs image-check -n learn-k8s
 kubectl port-forward -n learn-k8s pod/image-check 8080:80
 ~~~
 
-In another terminal, run `curl http://127.0.0.1:8080/`. Stop the port-forward, then run `kubectl delete pod image-check -n learn-k8s`. A standalone Pod has no controller to replace it.
+While port-forwarding runs, use another terminal to request the page and inspect the access log:
+
+~~~bash
+curl http://127.0.0.1:8080/
+kubectl logs image-check -n learn-k8s
+~~~
+
+Stop the port-forward. In one terminal, run `kubectl get pods -n learn-k8s -w`; in another, run `kubectl delete pod image-check -n learn-k8s`. Stop the watch after the Pod is deleted. A standalone Pod has no controller to replace it.
 </details>
 
 ### Task 1.3 — Put the app under a controller
 
-**Do:** Save a Deployment manifest as `storefront.yaml` in your working directory. Run `nginx:1.27` with two replicas and label `app=storefront`. Apply it, identify its ReplicaSet and Pods, then delete one owned Pod. Watch the replacement become Ready. Use `kubectl explain deployment.spec.template` if you need to discover the field structure.
+**Do:** Save a Deployment manifest as `storefront.yaml` in your working directory for namespace `learn-k8s`. Run `nginx:1.27` with two replicas and label `app=storefront`. Apply it, identify its ReplicaSet and Pods, then delete one owned Pod. Watch the replacement become Ready. Use `kubectl explain deployment.spec.template` if you need to discover the field structure.
 
 **Check:** Two replicas are Ready again and your file records the image and replica count.
 
@@ -108,7 +114,7 @@ The Deployment owns a ReplicaSet, which maintains the desired number of Pods. Ch
 
 ### Task 1.4 — Connect a Service to the Pods
 
-**Do:** Append a ClusterIP Service `storefront` to `storefront.yaml`, after a `---` YAML document separator. It should select `app=storefront`, listen on port 80, and target port 80. Apply it. Compare the Service selector with Pod labels and inspect its ready EndpointSlice addresses.
+**Do:** In namespace `learn-k8s`, append a ClusterIP Service `storefront` to `storefront.yaml`, after a `---` YAML document separator. It should select `app=storefront`, listen on port 80, and target port 80. Apply it. Compare the Service selector with Pod labels and inspect its ready EndpointSlice addresses.
 
 **Check:** The Service has two ready backends. Explain what would happen if its selector were `app=shop`.
 
@@ -162,7 +168,7 @@ In another terminal, run `curl http://127.0.0.1:8080/`. A Service name resolves 
 
 ### Task 1.6 — Scale and identify the new capacity
 
-**Do:** Change Deployment `spec.replicas` in `storefront.yaml` to three and apply it. Inspect Deployment status and EndpointSlices. Delete one `storefront` Pod again and watch capacity recover. Compare desired, ready, and available replica counts.
+**Do:** In namespace `learn-k8s`, change Deployment `spec.replicas` in `storefront.yaml` to three and apply it. Inspect Deployment status and EndpointSlices. Delete one `storefront` Pod again and watch capacity recover. Compare desired, ready, and available replica counts.
 
 **Check:** Three ready backends return after the replacement. Your saved file says three replicas.
 
@@ -185,7 +191,7 @@ A replacement may take time to become Ready. The Service routes only to ready en
 
 ### Task 1.7 — Trace a request in application logs
 
-**Starting state:** Three Ready `storefront` Pods and the `client` Pod from Tasks 1.5–1.6.
+**Starting state:** Three Ready `storefront` Pods and the `client` Pod from Tasks 1.5–1.6, all in namespace `learn-k8s`.
 
 **Do:** Send a request for `/practice-404` from `client`. Find the nginx access log entry for that request in a `storefront` Pod. Use the response status and Pod name to explain which replica answered it. Repeat a few times and observe that requests can reach different Pods.
 
@@ -205,7 +211,7 @@ Nginx writes access logs to standard output in the official image. The Service c
 
 ### Task 1.8 — Find and group objects with labels and output formats
 
-**Starting state:** Three Ready `storefront` Pods, the `storefront` Service, and the `client` Pod.
+**Starting state:** Three Ready `storefront` Pods, the `storefront` Service, and the `client` Pod in namespace `learn-k8s`.
 
 **Do:** Add the label `tier=web` to the three `storefront` Pods using a label selector, and the annotation `owner=practice-team` to the Deployment. List Pods with their labels, with `app` and `tier` as extra columns, and filtered by an equality selector, a set-based selector, and a "label is absent" selector. Print Pod name, Pod IP, and node for the `storefront` Pods with custom columns and with JSONPath. Then pick one `storefront` Pod, remove its `app` label, and watch what the Deployment and the Service do. Delete that detached Pod when you finish inspecting it.
 
@@ -238,7 +244,7 @@ kubectl rollout status deployment/storefront -n learn-k8s --timeout=120s
 
 ### Task 1.9 — Work inside a running container
 
-**Starting state:** Three Ready `storefront` Pods and the `client` Pod.
+**Starting state:** Three Ready `storefront` Pods and the `client` Pod in namespace `learn-k8s`.
 
 **Do:** Open an interactive shell in the `web` container of one `storefront` Pod and find the file that makes nginx listen on port 80. Run one command non-interactively with `kubectl exec`. Copy that nginx configuration file to your computer and copy a small local file into the Pod's `/tmp`. Follow the Pod's logs while `client` sends requests, then read only the last five minutes. Delete the Pod and check whether the copied file survived.
 
@@ -274,7 +280,7 @@ The last command should fail because the file lived in the old container's files
 
 ### Task 1.10 — Generate manifests and look up fields
 
-**Do:** Without hand-writing YAML, generate a Deployment named `catalog` (image `nginx:1.27`, two replicas, container port 80) and a matching ClusterIP Service on port 80, and save both documents in `catalog.yaml`. Check whether the generated file contains your namespace. Use `kubectl explain` to look up the fields of a probe's `httpGet` and of a Deployment's rolling-update settings, and `kubectl api-resources` to find a resource's short name and whether it is namespaced. Ask the API server to validate the file without creating anything, then apply it, confirm the Service has backends, and delete everything the file created.
+**Do:** In namespace `learn-k8s`, without hand-writing YAML, generate a Deployment named `catalog` (image `nginx:1.27`, two replicas, container port 80) and a matching ClusterIP Service on port 80, and save both documents in `catalog.yaml`. Check whether the generated file contains `metadata.namespace: learn-k8s`. Use `kubectl explain` to look up the fields of a probe's `httpGet` and of a Deployment's rolling-update settings, and `kubectl api-resources` to find a resource's short name and whether it is namespaced. Ask the API server to validate the file without creating anything, then apply it, confirm the Service has backends, and delete everything the file created.
 
 **Check:** `catalog.yaml` holds two documents, server-side validation succeeds, and the Service has two ready backends before you delete the objects.
 
@@ -300,7 +306,7 @@ The `grep` should print nothing: generated manifests do not carry the namespace 
 
 ### Task 1.11 — Choose a Service type and use named ports
 
-**Starting state:** `storefront.yaml` from Task 1.6 with three replicas, and the `client` Pod.
+**Starting state:** `storefront.yaml` from Task 1.6 with three replicas, and the `client` Pod in namespace `learn-k8s`.
 
 **Do:** Give the container port in `storefront.yaml` the name `http` and apply it. Save `storefront-extra.yaml` with two more Services that select `app=storefront`: `storefront-nodeport` (type NodePort, `targetPort: http`) and `storefront-headless` (`clusterIP: None`). From `client`, request the page through a node's internal IP and the assigned node port. Compare the DNS answers for `storefront` and `storefront-headless`. Explain when you would choose ClusterIP, NodePort, LoadBalancer, headless, and ExternalName Services. Delete the two extra Services afterward.
 
@@ -362,7 +368,7 @@ Continue using `storefront` and `client` in `learn-k8s`. Each task that changes 
 
 ### Task 2.1 — Give the scheduler a realistic resource budget
 
-**Do:** Set per-container CPU request `50m` and limit `250m`, memory request `64Mi` and limit `256Mi`. Apply. Inspect one Pod's declared values and the Deployment's rollout. Explain why a request can prevent scheduling even when actual usage is low.
+**Do:** In namespace `learn-k8s`, set per-container CPU request `50m` and limit `250m`, memory request `64Mi` and limit `256Mi`. Apply. Inspect one Pod's declared values and the Deployment's rollout. Explain why a request can prevent scheduling even when actual usage is low.
 
 **Check:** Three replicas are Ready and the values appear in the live Pod.
 
@@ -391,7 +397,7 @@ The scheduler considers requests when placing Pods. CPU limits throttle use; a c
 
 ### Task 2.2 — Serve content from configuration
 
-**Do:** Save `content.yaml` with ConfigMap `storefront-content` containing `index.html` = `Storefront v1`. Edit the Deployment document in `storefront.yaml` to mount it over nginx's web directory. Apply the ConfigMap before updating the Deployment. Request the page from `client`. Change the text to `Storefront v2`, apply, then restart the Deployment for a predictable update and verify the Service serves v2.
+**Do:** In namespace `learn-k8s`, save `content.yaml` with ConfigMap `storefront-content` containing `index.html` = `Storefront v1`. Edit the Deployment document in `storefront.yaml` to mount it over nginx's web directory. Apply the ConfigMap before updating the Deployment. Request the page from `client`. Change the text to `Storefront v2`, apply, then restart the Deployment for a predictable update and verify the Service serves v2.
 
 **Check:** The client receives v2 and both source files describe the live state.
 
@@ -438,7 +444,7 @@ Projected ConfigMap volumes normally update eventually. Restarting gives a predi
 
 ### Task 2.3 — Update environment configuration deliberately
 
-**Starting state:** `content.yaml` and `storefront.yaml` from Task 2.2; three Ready `storefront` Pods. `storefront.yaml` contains both the Deployment and Service documents.
+**Starting state:** `content.yaml` and `storefront.yaml` from Task 2.2; three Ready `storefront` Pods in namespace `learn-k8s`. `storefront.yaml` contains both the Deployment and Service documents.
 
 **Do:** Add `APP_MODE: practice` to the `storefront-content` ConfigMap. Inject only that key into container `web` as environment variable `APP_MODE`. Keep the `index.html` key and existing volume mount. Apply both files, then record the value in one Pod. Change the ConfigMap value to `review` and check that same Pod again. Restart the Deployment and check a new Pod.
 
@@ -477,7 +483,7 @@ Environment variables are set when a container starts. A ConfigMap update alone 
 
 ### Task 2.4 — Decide when a Pod should receive traffic
 
-**Do:** Add readiness and liveness HTTP checks for `/` on port 80. Set readiness period to 5 seconds and liveness period to 10 seconds. Roll out. Temporarily change only the readiness path in your file to `/missing`, apply, and inspect old and new Pods plus EndpointSlices. Restore `/` and apply again. Explain why unready new Pods do not necessarily remove all Service backends during a rolling update.
+**Do:** In namespace `learn-k8s`, add readiness and liveness HTTP checks for `/` on port 80. Set readiness period to 5 seconds and liveness period to 10 seconds. Roll out. Temporarily change only the readiness path in your file to `/missing`, apply, and inspect old and new Pods plus EndpointSlices. Restore `/` and apply again. Explain why unready new Pods do not necessarily remove all Service backends during a rolling update.
 
 **Check:** Three new Pods become Ready after the fix, and a client request succeeds throughout the healthy state.
 
@@ -509,7 +515,7 @@ Readiness controls traffic; liveness restarts a container. A Deployment can reta
 
 ### Task 2.5 — Release a new image, then roll back
 
-**Do:** Set rolling update strategy to `maxSurge: 1` and `maxUnavailable: 0` in the Deployment document of `storefront.yaml`. Change its image to `nginx:1.27-alpine`, apply, watch rollout and verify the Service. Then deliberately set the live image to `nginx:this-tag-does-not-exist`. Inspect the failed Pods and rollout, undo it, and compare the working live image with the file.
+**Do:** In namespace `learn-k8s`, set rolling update strategy to `maxSurge: 1` and `maxUnavailable: 0` in the Deployment document of `storefront.yaml`. Change its image to `nginx:1.27-alpine`, apply, watch rollout and verify the Service. Then deliberately set the live image to `nginx:this-tag-does-not-exist`. Inspect the failed Pods and rollout, undo it, and compare the working live image with the file.
 
 **Check:** Three Ready replicas run the intended good image, and `storefront.yaml` records that image.
 
@@ -656,7 +662,7 @@ The second write should fail. The writable `emptyDir` supplies scratch space whi
 
 ### Task 2.9 — Wait for a dependency with an init container
 
-**Starting state:** `storefront` and its Service are healthy. This task creates a separate Pod and does not change `storefront.yaml`.
+**Starting state:** `storefront` and its Service are healthy in namespace `learn-k8s`. This task creates a separate Pod there and does not change `storefront.yaml`.
 
 **Do:** Save `init-demo.yaml` for Pod `init-demo`. An init container `wait-for-api` (`busybox:1.36`) must keep requesting `http://storefront-api/` until it succeeds, saving the response to a shared `emptyDir`. The main container `app` then prints the saved page and sleeps. Apply it while the Service `storefront-api` does not exist and observe the Pod status and the init container's logs. Then create that Service in front of the `storefront` Pods and watch the Pod continue.
 
@@ -751,11 +757,11 @@ kubectl exec -n learn-k8s env-demo -- printenv APP_LOG_LEVEL
 
 ### Task 2.11 — Start slowly and stop gracefully
 
-**Starting state:** `storefront.yaml` contains the probes from Task 2.4 and three Ready replicas.
+**Starting state:** `storefront.yaml` contains the probes from Task 2.4 and three Ready replicas in namespace `learn-k8s`.
 
-**Do:** Add a startup probe on `/` port 80 that allows up to 60 seconds for the container to start (check every 2 seconds). Add `terminationGracePeriodSeconds: 30` to the Pod template and a `preStop` hook that waits 5 seconds. Apply, then delete one `storefront` Pod and measure how long the deletion takes. Read the Events. Then compare with a plain `sleep` container that ignores the termination signal.
+**Do:** Add a startup probe on `/` port 80 that allows up to 60 seconds for the container to start (check every 2 seconds). Add `terminationGracePeriodSeconds: 30` to the Pod template and a `preStop` hook that waits 5 seconds. Apply, then delete one `storefront` Pod and measure how long the deletion takes. Read the Events. Then compare with a container whose PID 1 ignores the termination signal.
 
-**Check:** The live Pod shows the startup probe and the grace period, deleting a `storefront` Pod takes about five or six seconds, and you can order the shutdown steps: Pod marked Terminating, removed from endpoints, `preStop` hook, `SIGTERM`, grace period, `SIGKILL`.
+**Check:** The live Pod shows the startup probe and the grace period, deleting a `storefront` Pod takes about five or six seconds, and the signal-ignoring container takes about 30 seconds to delete. Explain that endpoint removal and the `preStop` hook happen during termination, the kubelet sends `SIGTERM` after the hook, and it sends `SIGKILL` if the process is still running when the grace period ends.
 
 <details><summary>Fields and commands</summary>
 
@@ -784,17 +790,17 @@ kubectl get pods -n learn-k8s -l app=storefront -o jsonpath='{.items[0].spec.ter
 POD=$(kubectl get pods -n learn-k8s -l app=storefront -o jsonpath='{.items[0].metadata.name}')
 time kubectl delete pod "$POD" -n learn-k8s
 kubectl get events -n learn-k8s --sort-by=.lastTimestamp | tail -15
-kubectl run stopper -n learn-k8s --image=busybox:1.36 --restart=Never --command -- sleep 36000
+kubectl run stopper -n learn-k8s --image=busybox:1.36 --restart=Never --command -- sh -c 'trap "" TERM; sleep 36000'
 kubectl wait -n learn-k8s --for=condition=Ready pod/stopper --timeout=120s
 time kubectl delete pod stopper -n learn-k8s
 ~~~
 
-The startup probe holds off liveness and readiness checks until the app has started once, which protects slow applications from restart loops. The `preStop` pause gives Services and load balancers time to stop sending requests before the process receives `SIGTERM`. The last command should take about 30 seconds because `sleep` runs as PID 1 and ignores `SIGTERM`, so Kubernetes waits for the whole grace period before `SIGKILL`. Real applications should handle `SIGTERM` and finish in-flight requests. Avoid `--force --grace-period=0` except as a last resort.
+The startup probe holds off liveness and readiness checks until the app has started once, which protects slow applications from restart loops. The `preStop` pause gives Services and load balancers time to stop sending requests before the process receives `SIGTERM`; endpoint updates and the hook run concurrently. In the comparison Pod, the shell is PID 1 and ignores `SIGTERM`, so Kubernetes waits for the 30-second grace period before sending `SIGKILL`. Real applications should handle `SIGTERM` and finish in-flight requests. Avoid `--force --grace-period=0` except as a last resort.
 </details>
 
 ### Task 2.12 — Keep release history readable and roll back to a chosen revision
 
-**Starting state:** `storefront.yaml` uses `nginx:1.27-alpine` and three replicas are Ready.
+**Starting state:** `storefront.yaml` uses `nginx:1.27-alpine` and three replicas are Ready in namespace `learn-k8s`.
 
 **Do:** Label the current revision with the change cause `baseline: nginx 1.27-alpine`. Make two more releases from the file, recording a change cause after each: first `nginx:1.27`, then `nginx:1.26-alpine`. Read the rollout history, inspect one old revision's details, and roll back to the baseline revision by number. Make `storefront.yaml` match the live Deployment again and confirm there is no difference.
 
@@ -871,7 +877,7 @@ When a Pod has several containers, `kubectl logs` picks the default one and prin
 
 ### Task 2.14 — Control Job retries, cleanup, and CronJob schedules
 
-**Starting state:** The Job and CronJob from Task 2.7 exist. These objects are separate from `storefront.yaml`.
+**Starting state:** The Job and CronJob from Task 2.7 exist in namespace `learn-k8s`. These objects are separate from `storefront.yaml`. Setting a CronJob time zone requires Kubernetes 1.27 or newer.
 
 **Do:** Create Job `report-ttl` that prints `report generated`, retries at most once, stops if it runs longer than 120 seconds, and deletes itself 60 seconds after finishing. Watch it complete and disappear. Then suspend CronJob `inventory-hourly`, set its schedule time zone, and limit its retained history to one successful and one failed Job. Check that the CronJob reports it is suspended. Delete the CronJob when finished.
 
@@ -959,7 +965,7 @@ kubectl exec -n learn-k8s client -- wget -qO- http://storefront/
 
 ### Lab 3.3 — A new rollout never becomes ready
 
-**Setup:** Change only readinessProbe.httpGet.path in storefront.yaml to /missing and apply the file.
+**Setup:** In namespace `learn-k8s`, change only `readinessProbe.httpGet.path` in `storefront.yaml` to `/missing` and apply the file.
 
 **Symptom:** The old page remains available, but a Deployment update stalls. Find which revision is unready and why; restore a healthy rollout.
 
@@ -980,7 +986,7 @@ Readiness failure keeps new Pods out of the Service. With `maxUnavailable: 0`, o
 
 ### Lab 3.4 — A container cannot start because configuration is missing
 
-**Setup:** Create `runtime` and a small Deployment so the broken reference can be updated through its Pod template:
+**Setup:** In namespace `learn-k8s`, create `runtime` and a small Deployment so the broken reference can be updated through its Pod template:
 
 ~~~bash
 kubectl create configmap runtime -n learn-k8s --from-literal=MODE=demo
@@ -1026,7 +1032,7 @@ Key names are case sensitive. This fault prevents container setup, so app logs m
 
 ### Lab 3.5 — The container restarts repeatedly
 
-**Setup:** Save and apply as `worker.yaml`:
+**Setup:** In namespace `learn-k8s`, save and apply the broken Deployment as `worker.yaml`:
 
 ~~~yaml
 apiVersion: apps/v1
@@ -1062,7 +1068,7 @@ The failed first command prevents `sleep` from running because of `&&`. A Deploy
 
 ### Lab 3.6 — A Pod remains Pending
 
-**Setup:** Save and apply as `capacity-check.yaml`:
+**Setup:** In namespace `learn-k8s`, save and apply the Pod as `capacity-check.yaml`:
 
 ~~~yaml
 apiVersion: v1
@@ -1142,7 +1148,7 @@ The namespace segment in the requested FQDN was wrong. A `client` Pod in the sam
 
 ### Lab 3.9 — The image registry cannot be reached
 
-**Setup:** Save and apply as `pull-check.yaml`:
+**Setup:** In namespace `learn-k8s`, save and apply the Pod as `pull-check.yaml`:
 
 ~~~yaml
 apiVersion: v1
@@ -1183,7 +1189,7 @@ The Secret must be in the same namespace as the Pod. The container image is one 
 
 ### Lab 3.10 — The container is killed for using too much memory
 
-**Setup:** Save and apply as `memory-check.yaml`:
+**Setup:** In namespace `learn-k8s`, save and apply the Deployment as `memory-check.yaml`:
 
 ~~~yaml
 apiVersion: apps/v1
@@ -1226,7 +1232,7 @@ The last terminated state shows `OOMKilled` with exit code 137, which is 128 plu
 
 ### Lab 3.11 — Liveness checks keep restarting a healthy app
 
-**Setup:** Save and apply as `probe-check.yaml`:
+**Setup:** In namespace `learn-k8s`, save and apply the Deployment as `probe-check.yaml`:
 
 ~~~yaml
 apiVersion: apps/v1
@@ -1270,7 +1276,7 @@ The Events report that the liveness probe failed with status 404 and that the co
 
 ### Lab 3.12 — A Pod is Pending because of its node selector
 
-**Setup:** Save and apply as `selector-check.yaml`:
+**Setup:** In namespace `learn-k8s`, save and apply the Pod as `selector-check.yaml`:
 
 ~~~yaml
 apiVersion: v1
@@ -1305,7 +1311,7 @@ The scheduling Event says no node matched the Pod's node selector or affinity. T
 
 ### Lab 3.13 — A Job keeps failing
 
-**Setup:** Save and apply as `report-job.yaml`:
+**Setup:** In namespace `learn-k8s`, save and apply the Job as `report-job.yaml`:
 
 ~~~yaml
 apiVersion: batch/v1
@@ -1319,7 +1325,7 @@ spec:
       containers:
       - name: report
         image: busybox:1.36
-        command: ["sh", "-c", "echo building report; cat /data/input.csv; echo done"]
+        command: ["sh", "-c", "set -e; echo building report; cat /data/input.csv; echo done"]
 ~~~
 
 Run `kubectl apply -f report-job.yaml` to create the failing Job.
@@ -1333,7 +1339,7 @@ kubectl get job,pods -n learn-k8s -l job-name=nightly-report
 kubectl describe job nightly-report -n learn-k8s
 kubectl logs -n learn-k8s -l job-name=nightly-report --prefix --tail=5
 # Replace the command in report-job.yaml with:
-#   ["sh", "-c", "echo building report; mkdir -p /data; echo id,total > /data/input.csv; cat /data/input.csv; echo done"]
+#   ["sh", "-c", "set -e; echo building report; mkdir -p /data; echo id,total > /data/input.csv; cat /data/input.csv; echo done"]
 kubectl delete job nightly-report -n learn-k8s
 kubectl apply -f report-job.yaml
 kubectl wait -n learn-k8s --for=condition=Complete job/nightly-report --timeout=120s
@@ -1441,7 +1447,7 @@ Continue with the repaired `storefront` in `learn-k8s`. These tasks ask for outc
 
 ### Task 4.1 — Ship a content change without losing service
 
-**Request:** Publish `Storefront v3` from `content.yaml`. Keep three ready replicas during the normal rollout and show that the client receives v3. Check your proposed change before applying it, then compare live configuration with both saved files afterward.
+**Request:** In namespace `learn-k8s`, publish `Storefront v3` from `content.yaml`. Keep three ready replicas during the normal rollout and show that the client receives v3. Check your proposed change before applying it, then compare live configuration with both saved files afterward.
 
 **Check:** The client sees v3, the rollout completes, and there are three ready Service backends.
 
@@ -1546,7 +1552,7 @@ The last command should fail or time out. The `from.podSelector` applies to Pods
 
 ### Task 4.4 — Find why the storefront stopped responding
 
-**Setup:** Someone "tidied" the Service and changed its port from 80 to 8080 while leaving `targetPort` at 80. A JSON patch replaces the existing port; a strategic merge patch would add a second port entry instead.
+**Setup:** In namespace `learn-k8s`, someone "tidied" the Service and changed its port from 80 to 8080 while leaving `targetPort` at 80. A JSON patch replaces the existing port; a strategic merge patch would add a second port entry instead.
 
 ~~~bash
 kubectl patch service storefront -n learn-k8s --type=json -p '[{"op":"replace","path":"/spec/ports/0/port","value":8080}]'
@@ -1576,7 +1582,7 @@ The Deployment, Pods, labels, and endpoints are healthy and the Service answers 
 ### Task 4.5 — Detect and repair manifest drift
 
 
-**Starting state:** The repaired `storefront` Deployment has three replicas, and `storefront.yaml` still declares three. This task works on a default kind cluster.
+**Starting state:** In namespace `learn-k8s`, the repaired `storefront` Deployment has three replicas, and `storefront.yaml` still declares three. This task works on a default kind cluster.
 
 **Setup:** Scale the live Deployment to two replicas without editing the file: `kubectl scale deployment storefront -n learn-k8s --replicas=2`.
 
@@ -1602,7 +1608,7 @@ The file is the desired state for these labs. An emergency command can change li
 
 ### Task 4.6 — Route external HTTP traffic (optional cluster feature)
 
-**Prerequisite:** An Ingress controller and a working IngressClass. On minikube, run `minikube addons enable ingress` and wait for the ingress controller Pod in `ingress-nginx` to become Ready. Confirm an IngressClass appears with `kubectl get ingressclass`. On another cluster, use its installed controller and class. Remove the practice NetworkPolicy from Task 4.3 before testing Ingress; it would otherwise block controller traffic. **Request:** Route requests for host `storefront.local` and path `/` to Service `storefront` on port 80. Send a request with the matching Host header to the controller and inspect its response. Keep the Ingress manifest with the app files.
+**Prerequisite:** An Ingress controller and a working IngressClass. On minikube, run `minikube addons enable ingress` and wait for the ingress controller Pod in `ingress-nginx` to become Ready. Confirm an IngressClass appears with `kubectl get ingressclass`. On another cluster, use its installed controller and class. Remove the practice NetworkPolicy from Task 4.3 before testing Ingress; it would otherwise block controller traffic. **Request:** In namespace `learn-k8s`, route requests for host `storefront.local` and path `/` to Service `storefront` on port 80. Send a request with the matching Host header to the controller and inspect its response. Keep the Ingress manifest with the app files.
 
 **Check:** A request through the controller returns `Storefront v3`. If it fails, inspect the Ingress, its class and Events, controller Pods, and the Service's ready endpoints.
 
@@ -1644,7 +1650,7 @@ For the minikube ingress addon, run `kubectl port-forward -n ingress-nginx servi
 
 ### Task 4.7 — Set a CPU scaling policy (optional cluster feature)
 
-**Prerequisite:** Metrics Server and a working `kubectl top pods -n learn-k8s` command. On minikube, run `minikube addons enable metrics-server`, wait for its Deployment to become available, and retry `kubectl top pods -n learn-k8s` until it reports values. On another cluster, use its installed Metrics Server. **Request:** Let `storefront` scale between two and five replicas at 60% average CPU utilization. Inspect the HPA's current metric and desired replica count. Explain what the 50m CPU request from Task 2.1 contributes to this calculation and why a quiet nginx app may remain at two replicas.
+**Prerequisite:** Metrics Server and a working `kubectl top pods -n learn-k8s` command. On minikube, run `minikube addons enable metrics-server`, wait for its Deployment to become available, and retry `kubectl top pods -n learn-k8s` until it reports values. On another cluster, use its installed Metrics Server. **Request:** In namespace `learn-k8s`, let `storefront` scale between two and five replicas at 60% average CPU utilization. Inspect the HPA's current metric and desired replica count. Explain what the 50m CPU request from Task 2.1 contributes to this calculation and why a quiet nginx app may remain at two replicas.
 
 **Check:** The HPA exists, reports a CPU metric instead of unknown, and targets Deployment `storefront`. Remove the HPA and reapply `storefront.yaml` when finished so the declared three replicas are restored.
 
@@ -1665,7 +1671,7 @@ CPU utilization is measured against each container's CPU request. Without metric
 
 ### Task 4.8 — Keep data after Pod replacement (optional cluster feature)
 
-**Prerequisite:** A default StorageClass that provisions volumes; confirm with `kubectl get storageclass` before starting. On minikube, run `minikube addons enable default-storageclass` and `minikube addons enable storage-provisioner` if no default class exists. If the claim stays Pending, use `kubectl describe pvc notes-data -n learn-k8s` to find the cause. **Request:** Save the example claim and Pod as `notes.yaml`. Create PVC `notes-data` for 1Gi with `ReadWriteOnce`, mount it at `/data` in a BusyBox Pod, write a note, replace the Pod, and read the note from the replacement.
+**Prerequisite:** A default StorageClass that provisions volumes; confirm with `kubectl get storageclass` before starting. On minikube, run `minikube addons enable default-storageclass` and `minikube addons enable storage-provisioner` if no default class exists. If the claim stays Pending, use `kubectl describe pvc notes-data -n learn-k8s` to find the cause. **Request:** In namespace `learn-k8s`, save the example claim and Pod as `notes.yaml`. Create PVC `notes-data` for 1Gi with `ReadWriteOnce`, mount it at `/data` in a BusyBox Pod, write a note, replace the Pod, and read the note from the replacement.
 
 **Check:** The replacement reads the saved note. If the PVC stays Pending, inspect its Events and StorageClass. Check the PV reclaim policy before deleting the claim.
 
@@ -1907,8 +1913,8 @@ spec:
     image: busybox:1.36
     command: ["sleep", "3600"]
     resources:
-      requests: {cpu: "1"}
-      limits: {cpu: "1"}
+      requests: {cpu: 100m}
+      limits: {cpu: 600m}
 ~~~
 
 ~~~bash
@@ -2030,9 +2036,9 @@ kubectl delete pdb storefront -n learn-k8s
 
 ### Task 4.14 — Run replicas with stable names and their own storage (optional cluster feature)
 
-**Prerequisite:** A default StorageClass, as in Task 4.8. **Request:** Save `queue.yaml` with a headless Service `queue` and a StatefulSet `queue` that runs two `busybox:1.36` replicas, each with its own 100Mi `ReadWriteOnce` volume at `/data` created from a claim template, and writes its hostname to `/data/id`. Show the Pod names, the PVCs, and the per-Pod DNS names from `client`. Write a note in `queue-0`, delete that Pod, and confirm the replacement has the same name and the note. Scale down to one replica and see what happens to the second volume. Clean up everything, including the claims.
+**Prerequisite:** A default StorageClass, as in Task 4.8. **Request:** In namespace `learn-k8s`, save `queue.yaml` with a headless Service `queue` and a StatefulSet `queue` that runs two `busybox:1.36` replicas, each with its own 100Mi `ReadWriteOnce` volume at `/data` created from a claim template, and writes its hostname to `/data/id`. Show the Pod names, the PVCs, and the per-Pod DNS names from `client` (using your cluster's DNS suffix, commonly `cluster.local`). Write a note in `queue-0`, delete that Pod, and confirm the replacement has the same name and the note. Scale down to one replica and see what happens to the second volume. Clean up everything, including the claims.
 
-**Check:** `queue-0` returns with its note, `queue-0.queue.learn-k8s.svc.cluster.local` resolves from `client`, and `data-queue-1` still exists after scaling down.
+**Check:** `queue-0` returns with its note, the example DNS name `queue-0.queue.learn-k8s.svc.cluster.local` resolves from `client` (substitute your cluster's DNS suffix if it differs), and `data-queue-1` still exists after scaling down.
 
 <details><summary>One approach</summary>
 
