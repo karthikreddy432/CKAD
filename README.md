@@ -64,7 +64,7 @@ The five domain chapters (1–5) cover the five scored domains on the real exam,
 | 6  | [CKAD Command Mastery](06_chapter_command_mastery.md)                                  | 🧭 Exam Focus      | —     | 45–60 min + daily drills |
 | 7  | [End-to-End Worked Example](07_chapter_worked_example.md)                              | 🔍 Deep Dive       | —     | 1.5–2 hrs                |
 | 8  | [Reference &amp; Cheat Sheets](08_chapter_reference_cheatsheets.md)                    | 🧭 Exam Focus      | —     | 20–30 min per pass       |
-| 9  | [Practice &amp; Labs](09_chapter_practice_labs.md)                                     | 🏋️ Practice      | —     | 11–14 hrs                |
+| 9  | [Practice &amp; Labs](09_chapter_practice_labs.md)                                     | 🏋️ Practice      | —     | 15–20 hrs                |
 | 10 | [Study &amp; Exam Plan](10_chapter_study_exam_plan.md)                                 | 🧭 Exam Focus      | —     | 15–20 min                |
 
 ### Companion & Architecture References
